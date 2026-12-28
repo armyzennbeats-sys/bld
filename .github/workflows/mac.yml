@@ -1,0 +1,117 @@
+name: Mac build for an existing release
+
+# Builds, validates and adds BLD-macOS.zip to a release. Run it by hand on whichever Mac runner type has room.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Mac runner label (macos-15-intel, macos-15, macos-26)"
+        required: true
+        default: macos-15-intel
+      tag:
+        description: "Release tag to add the zip to"
+        required: true
+        default: v1.0.1
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    # Intel runner (the arm64 runners kept hitting capacity); the build is universal and the arm64 slice is checked with lipo
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+
+      - name: Build
+        run: cmake --build build --config Release -j 4
+
+      - name: Engine tests and media self-test
+        run: |
+          mkdir -p logs
+          ./build/bld_enginetest 2>&1 | tee logs/enginetest-mac.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          ./build/bld_mediatest mediatest.mp4 2>&1 | tee logs/mediatest-mac.txt
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Sign (ad-hoc) and package
+        run: |
+          set -e
+          mkdir -p dist/BLD
+          cp -R "build/BLD_artefacts/Release/VST3/BLD.vst3" "build/BLD_artefacts/Release/AU/BLD.component" dist/BLD/
+          cp -R "build/BLDFX_artefacts/Release/VST3/BLD FX.vst3" "build/BLDFX_artefacts/Release/AU/BLD FX.component" dist/BLD/
+          for b in dist/BLD/*.vst3 dist/BLD/*.component ; do codesign --force --deep --sign - "$b"; done
+          cp INSTALL.txt dist/BLD/
+          lipo -info dist/BLD/BLD.vst3/Contents/MacOS/BLD
+          lipo -info "dist/BLD/BLD FX.vst3/Contents/MacOS/BLD FX"
+          cd dist && ditto -c -k --keepParent BLD BLD-macOS.zip
+
+      - name: Build Steinberg VST3 validator
+        run: |
+          set -e
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk"
+          cmake -B "$RUNNER_TEMP/vst3build" -S "$RUNNER_TEMP/vst3sdk" -DCMAKE_BUILD_TYPE=Release \
+            -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF
+          cmake --build "$RUNNER_TEMP/vst3build" --config Release --target validator -j 4
+          VALIDATOR=$(find "$RUNNER_TEMP/vst3build" -type f -name validator -perm -u+x | head -1)
+          echo "VST3_VALIDATOR=$VALIDATOR" >> "$GITHUB_ENV"
+
+      - name: Steinberg VST3 validator
+        run: |
+          "$VST3_VALIDATOR" dist/BLD/BLD.vst3 2>&1 | tee logs/vst3-validator-bld-mac.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          "$VST3_VALIDATOR" "dist/BLD/BLD FX.vst3" 2>&1 | tee logs/vst3-validator-bldfx-mac.txt
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Apple AU validator (auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R dist/BLD/*.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i lwrl || true
+          auval -strict -v aumu Bldi Lwrl 2>&1 | tee logs/auval-bld.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          auval -strict -v aumf Bldx Lwrl 2>&1 | tee logs/auval-bldfx.txt
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: pluginval (VST3 and AU)
+        run: |
+          set -e
+          curl -sSL -o "$RUNNER_TEMP/pluginval.zip" https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q -o "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP/pluginval"
+          PV="$RUNNER_TEMP/pluginval/pluginval.app/Contents/MacOS/pluginval"
+          for p in dist/BLD/BLD.vst3 "dist/BLD/BLD FX.vst3" ~/Library/Audio/Plug-Ins/Components/BLD.component "$HOME/Library/Audio/Plug-Ins/Components/BLD FX.component"; do
+            echo "=== $p"
+            "$PV" --strictness-level 7 --timeout-ms 600000 --validate "$p" 2>&1 | tee -a logs/pluginval-mac.txt
+            test "${PIPESTATUS[0]}" -eq 0
+          done
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLD-macos-logs
+          path: logs/
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLD-macos
+          path: dist/BLD-macOS.zip
+
+      - name: Add the Mac zip to this build's release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          for i in $(seq 1 60); do gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 && break; sleep 30; done
+          gh release upload "$TAG" dist/BLD-macOS.zip --clobber -R "$GITHUB_REPOSITORY"
+

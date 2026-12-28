@@ -1,0 +1,36 @@
+BLD by World Is Bond - granular synth, sampler and loop maker (VST3, plus AU on Mac)
+
+Two plug-ins come in the box:
+  BLD     the instrument. Load a sound or a video, play it from MIDI.
+  BLD FX  the same grain engine on live audio. Put it on an audio track or a send.
+
+WINDOWS (Cubase, FL Studio, Ableton Live, Studio One, Reaper, Bitwig)
+  Easiest: run BLD-Windows-Setup.exe. Windows SmartScreen may say "Windows protected your PC"
+  because the installer isn't code-signed yet: click "More info", then "Run anyway".
+  It puts BLD.vst3 and BLD FX.vst3 into C:\Program Files\Common Files\VST3.
+  Or in PowerShell:  irm https://raw.githubusercontent.com/armyzennbeats-sys/bld/main/install.ps1 | iex
+  Manual: copy both .vst3 folders into C:\Program Files\Common Files\VST3.
+  Cubase: Studio > VST Plug-in Manager > Rescan, or restart Cubase.
+
+MAC (macOS 10.15 or newer, Intel and Apple Silicon)
+  In Terminal:  curl -fsSL https://raw.githubusercontent.com/armyzennbeats-sys/bld/main/install.sh | bash
+  Manual: copy the .vst3 files to ~/Library/Audio/Plug-Ins/VST3 and the .component files to
+  ~/Library/Audio/Plug-Ins/Components, then:
+    xattr -cr ~/Library/Audio/Plug-Ins/VST3/BLD*.vst3 ~/Library/Audio/Plug-Ins/Components/BLD*.component
+  FL Studio: Options > Manage plugins > Find more plugins.
+
+QUICK START
+  1. Put BLD on an instrument track. A sound is already loaded: hold a key.
+  2. load: pick one of the 12 built-in sounds, or drop your own audio or video on the screen
+     (or drag a clip from your DAW onto it).
+  3. play: hold (grains while you hold a note), step (a 64-step chop sequencer in time with
+     the song), keys (each key plays its own chop: C3 is chop 1, C#3 chop 2...).
+     C3 here means MIDI note 60: Cubase calls it C3, FL Studio calls it C5.
+  4. Seven knobs shape the grains. The chain icon beside a knob links it: linked changes every
+     chop, unlinked changes only the selected chop. Double-click a knob to type a value
+     ("1/16" works for size and density). Alt-click (Cmd-click on Mac) resets it.
+  5. Wiring: drag from a coloured jack onto any knob or the filter to modulate it. A video's
+     luma, hue and motion are jacks too, on the screen. Drag a cable row sideways for depth.
+  6. rec: renders 1, 2, 4 or 8 bars at the song tempo as a seamless loop (24-bit WAV).
+     Drag the black chip into your DAW. Loops are kept in Documents/BLD/Loops.
+  Your presets are saved in Documents/BLD/Presets.
