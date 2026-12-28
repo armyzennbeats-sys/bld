@@ -1377,7 +1377,8 @@ void MainView::loopMenu()
         if (r == 100) { BldProcessor::userFolder ("Loops").startAsProcess(); return; }
         if (r <= 0) return;
         status = "Recording the loop...";
-        proc.renderLoop (r, [sp = Component::SafePointer<MainView> (this)] (File f, String err)
+        Component::SafePointer<MainView> safe (this);   // made out here: MSVC can't take `this` in a nested init-capture
+        proc.renderLoop (r, [sp = safe] (File f, String err)
         {
             if (sp == nullptr) return;
             sp->status = f.existsAsFile() ? "Loop ready: drag the black chip into your DAW (it loops without a gap)" : err;
